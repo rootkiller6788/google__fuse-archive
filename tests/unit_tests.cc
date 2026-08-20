@@ -199,6 +199,36 @@ TEST_F(ReaderTest, RollingBuffer) {
   EXPECT_TRUE(std::equal(b2.begin(), b2.begin() + 50, b3.begin() + 50));
 }
 
+// Advancing past the end of an archive entry must not assert, even though the
+// reader cannot reach the requested offset. This happens with truncated
+// archives, whose entries can report a size larger than the actual data they
+// contain; the caller NUL-fills the requested range in that case (see
+// https://github.com/google/fuse-archive/issues/40).
+TEST_F(ReaderTest, AdvancePastEndOfEntry) {
+  ArchiveDescriptor* desc = GetArchive(0);
+  Reader::Ptr r = tree_.GetReader(desc, 7, 0);  // romeo.txt
+
+  // Read the whole entry, remembering its actual size.
+  i64 size = 0;
+  while (true) {
+    std::vector<char> buf(1024);
+    ssize_t const n = r->Read(buf.data(), buf.size());
+    size += n;
+    if (n == 0) {
+      break;
+    }
+  }
+  EXPECT_GT(size, 0);
+
+  // This used to trip assert(offset_within_entry == want) in debug builds.
+  r->AdvanceOffset(size + 1'000'000);
+  EXPECT_EQ(r->offset_within_entry, size);
+
+  std::vector<char> buf(10);
+  EXPECT_EQ(r->Read(buf.data(), buf.size()), 0);
+  EXPECT_EQ(r->offset_within_entry, size);
+}
+
 TEST_F(ReaderTest, SetFormat) {
   struct Case {
     std::string path;

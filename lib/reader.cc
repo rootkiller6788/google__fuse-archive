@@ -218,7 +218,16 @@ void Reader::AdvanceOffset(i64 const want) {
   // archive entry into a rolling buffer) until we get there.
   Read(nullptr, want - offset_within_entry);
 
-  assert(offset_within_entry == want);
+  if (offset_within_entry < want) {
+    // Premature EOF: the entry contains less data than requested (e.g. its
+    // header reports a size larger than the actual data of a truncated
+    // archive). Callers NUL-fill the requested range in this case.
+    // See https://github.com/google/fuse-archive/issues/40.
+    LOG(DEBUG) << *this << " reached the end of the entry data at offset "
+               << offset_within_entry << " while advancing to offset " << want;
+  }
+
+  assert(offset_within_entry <= want);
   LOG(DEBUG) << "Advanced " << *this << " to offset " << offset_within_entry
              << " in " << timer;
 }
@@ -371,7 +380,10 @@ ssize_t Reader::Read(i64 from_offset, std::span<char> dst) {
     AdvanceOffset(from_offset);
   }
 
-  assert(from_offset == offset_within_entry);
+  // In case of a truncated archive entry, AdvanceOffset() stopped at the end
+  // of the entry data, before `from_offset`. Reading more data from the
+  // archive then returns 0, and the caller NUL-fills the requested range.
+  // See https://github.com/google/fuse-archive/issues/40.
   total += Read(dst);
   return total;
 }

@@ -137,8 +137,9 @@ struct Reader : bi::list_base_hook<LinkMode> {
   ssize_t Read(std::span<char> dst);
 
   // Reads decompressed data from a specific offset into a span.
-  // Precondition: offset >= GetBufferOffset() and offset <=
-  // offset_within_entry.
+  // Precondition: offset >= GetBufferOffset().
+  // If the entry data ends before `offset` (premature EOF), reads whatever
+  // remains and then returns 0.
   ssize_t Read(i64 from_offset, std::span<char> dst);
 
   // Reads data from the current entry of archive |a| and writes it into
